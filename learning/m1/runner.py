@@ -7,9 +7,10 @@ import tempfile
 from pathlib import Path
 
 ENGINE_TIMEOUT = 5
+ENGINE_GRACE = 5
 
 
-def run_file(path, timeout=ENGINE_TIMEOUT):
+def run_file(path, timeout=ENGINE_TIMEOUT, grace=ENGINE_GRACE):
     def set_child_limits():
         resource.setrlimit(resource.RLIMIT_CPU, (1, 2))
         resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
@@ -30,11 +31,18 @@ def run_file(path, timeout=ENGINE_TIMEOUT):
             preexec_fn=set_child_limits,
         ) as p,
     ):
+        forced_exit = False
+
         try:
             out, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             try:
-                os.killpg(p.pid, signal.SIGKILL)
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.communicate(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    forced_exit = True
             except ProcessLookupError:
                 pass
             out, err = p.communicate()  # drain pipes+reaps; gives partial output
@@ -43,6 +51,7 @@ def run_file(path, timeout=ENGINE_TIMEOUT):
                 "stdout": out,
                 "stderr": err,
                 "timed_out": True,
+                "forced_exit": forced_exit,
             }
 
     return {
