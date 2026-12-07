@@ -47,7 +47,7 @@ def run_file(path, timeout=ENGINE_TIMEOUT, grace=ENGINE_GRACE):
                 pass
             out, err = p.communicate()  # drain pipes+reaps; gives partial output
             return {
-                "returncode": 124,
+                "returncode": p.returncode,
                 "stdout": out,
                 "stderr": err,
                 "timed_out": True,

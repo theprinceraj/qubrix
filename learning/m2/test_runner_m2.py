@@ -38,6 +38,7 @@ def test_stubborn_needs_sigkill():
     elapsed = time.monotonic() - start
     assert result["timed_out"] == True
     assert result["forced_exit"] == True
+    assert result["returncode"] == -9
 
     # intentionally kept separate so during errors tests show exactly which condition failed
     assert elapsed >= 2.5
@@ -50,5 +51,6 @@ def test_add_graceful_exit_on_sigterm():
     elapsed = time.monotonic() - start
     assert result["timed_out"] == True
     assert result["forced_exit"] == False
+    assert result["returncode"] == 0
     assert "Got SIGTERM" in result["stdout"]
     assert elapsed < 2.5
