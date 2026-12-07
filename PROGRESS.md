@@ -10,8 +10,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 
 | Field | Value |
 |---|---|
-| Current milestone | **M2 — Resource limits & process termination on Linux** (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
-| Active task | **M2.3 ✅ 2026-12-07.** Proposed next: close M2 and start **M3 — Docker-isolated execution** (images vs containers, then the threat-model mapping) |
+| Current milestone | **M3 — Docker-isolated execution** (started 2026-12-07). M2 ✅ 2026-12-07 (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
+| Active task | **M3.2** — run a sample file inside a container: bind-mount `learning/m1/samples` read-only (`-v ...:ro`), run `ok.py` / `crash.py` / `three.py`, compare exit codes with `run_file`. M3.1 ✅ |
 | Parallel task | none. Ubuntu installed and set as default WSL distro (verified) |
 | Last session | 2026-12-07 |
 | Open decisions | Product definition ✅ confirmed 2026-11-21: benchmark coding agents. Weekly time budget still unknown |
@@ -25,6 +25,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 **M2.2 ✅ 2026-11-21** `[GUIDED]`: rlimits via `preexec_fn` — `RLIMIT_CPU` (soft 1s / hard 2s), `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; each run gets a fresh `TemporaryDirectory` as `cwd`, so partial files are auto-cleaned. Samples `cpu_burn.py`, `memory_hog.py`, `big_file.py`; tests assert `-24` (`SIGXCPU`), exit 1 + `MemoryError`, exit 1 + `File too large`. Full suite 11/11 (9.20s). Prediction correction: FSIZE is not `-25` because CPython ignores `SIGXFSZ` (`getsignal == 1`); `write` returns `EFBIG` → `OSError` → exit 1. `SIGXCPU` is default, so `-24`. `preexec_fn` caveat: not thread-safe. Limits are hardcoded; per-problem config in M4. Temp cwd isolates relative writes only; absolute paths and total disk are still open (M3).
 
 **M2.3 assignment 2026-11-21:** replace the immediate SIGKILL on timeout with SIGTERM → grace (e.g. 0.5s) → SIGKILL. On timeout: `os.killpg(p.pid, SIGTERM)`, then `p.communicate(timeout=grace)`; if it exits, keep `timed_out=True`; if `TimeoutExpired`, `os.killpg(SIGKILL)` and `p.communicate()` again. Samples: `graceful.py` (catches SIGTERM, writes a line, exits 0) and `stubborn.py` (ignores SIGTERM, loops). Tests: graceful output captured, `timed_out=True`, elapsed < timeout+grace+slack; stubborn killed after grace, `timed_out=True`, record that SIGKILL was needed. Decide the result fields (`killed`/`signal`/`termination`) and justify. Predictions first: what happens when a timed-out child exits 0 during grace, and what `p.communicate(timeout=grace)` raises when SIGTERM is ignored.
+
+**M3.1 ✅ 2026-12-07** `[GUIDED]`: Docker Desktop WSL integration enabled. Ran `python:3.12-slim` twice: a file written in one container is missing in the next. Learner explained it in their own words (each `docker run` = a new container from the same image). Agent added: writes go into that container's writable layer, and the image never changes. Without `--rm`, a stopped `first` container kept its layer; `docker cp` got the file back; `docker rm` cleaned up. Their own `docker ps -a` showed 30 leftover containers → Qubrix uses `--rm`. Exit codes: swapped 137/143 at first (a guess), then derived both from 128 + signal number (9 = SIGKILL, 15 = SIGTERM) and linked 143 to a clean SIGTERM shutdown. Agent linked `docker stop` (SIGTERM, 10s, SIGKILL) to M2.3. Habit: ran the commands before writing a prediction 3× this session.
 
 **M2.3 progress 2026-12-07** `[GUIDED]`: `runner.py` sends SIGTERM → `communicate(timeout=grace)` → SIGKILL + `forced_exit=True` on `TimeoutExpired`; `ENGINE_GRACE` 5 → 0.5 after review; `forced_exit` now on both return paths (key-set test updated). Samples `stubborn.py` (no-op SIGTERM handler + `time.sleep(999)`) and `graceful.py` (handler prints, `sys.exit(0)`, `time.sleep(99)`). Tests `test_stubborn_needs_sigkill` (forced, 2.5–3.5s) and `test_add_graceful_exit_on_sigterm` (not forced, `"Got SIGTERM"` in stdout, <2.5s). Full suite 13/13 (13.01s). Fixed along the way: `signal.signal(signal.SIG_IGN, handler)` put a handler on signal 1 (SIGHUP), not SIGTERM; busy loops let `RLIMIT_CPU` (SIGXCPU) kill the samples before the timeout logic ran → switched to `sleep`; agent found a startup race (Python from `/mnt/d` takes ~0.6s to start, so an early SIGTERM arrives before the handler exists → -15) → tests use `timeout=2`. **Result fields decided (same session):** timeout path returns the real `p.returncode` instead of the `124` sentinel (supersedes M1.2); `timed_out` is primary because the candidate chooses its exit code and the engine records `timed_out`. Learner explained it: a grader reading only `returncode == 0` would wrongly pass a timed-out graceful run. Tests pin `-9` (stubborn) and `0` (graceful). **Startup race closed:** `stubborn.py` prints `"SIGTERM handler in place"` right after `signal.signal(...)`, and the test asserts it, so a SIGTERM that arrives too early fails loudly instead of flakily. The first version had no `flush=True`; the test caught it (empty stdout: the pipe buffer was lost on SIGKILL). Learner fixed it and recalled the M1 `flush` lesson (slightly imprecise: "wait for program to end" → buffer is written when full, on flush, or on *normal* exit, which SIGKILL skips). 13/13. **M2.3 ✅.** Learner was overwhelmed by a 4-issue review; switched to one step per message, which worked.
 
@@ -103,8 +105,8 @@ Qubrix is a sandboxed code-execution and evaluation platform for benchmarking co
 | F2 | Linux foundations in WSL Ubuntu: shell, filesystem, permissions, processes | Linux | **✅ 2026-11-15** |
 | F3 | Python for tooling: modules, virtual envs, type hints, first pytest tests | Python, testing | Folded into M1 ✅ |
 | M1 | Local Python execution engine (`subprocess`, timeouts, output capture, exit codes) | Python, processes, signals | **✅ 2026-11-21** |
-| M2 | Resource limits & process termination on Linux (rlimits, process groups, kill semantics) | Linux, systems | **In progress** |
-| M3 | Docker-isolated execution (images vs containers, Dockerfile, sandbox flags, no-network, limits) + threat model | Docker, security | Not started |
+| M2 | Resource limits & process termination on Linux (rlimits, process groups, kill semantics) | Linux, systems | **✅ 2026-12-07** |
+| M3 | Docker-isolated execution (images vs containers, Dockerfile, sandbox flags, no-network, limits) + threat model | Docker, security | **In progress** (2026-12-07) |
 | M4 | Test runner: execute a solution against test cases, report pass/fail per case | Pytest, testing | Not started |
 | M5 | Job queue & worker architecture (async, concurrency, failure handling, retries) | Async, workers, queues | Not started |
 | M6 | API & persistence for submissions and results | API, DB (Category B) | Not started |
@@ -144,7 +146,7 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 ### 3. Docker & infrastructure
 | Skill | Level | Evidence |
 |---|---|---|
-| Images & containers | 0 | Has run prebuilt containers; doesn't know image vs container |
+| Images & containers | 1 | 2026-12-07 `[GUIDED]`: explained image vs container from an experiment (a file disappears between runs); used `--rm`, `--name`, `ps -a`, `cp`, `rm`. Writable-layer detail told by agent. Earlier: had run prebuilt containers |
 | Dockerfiles | 0 | Never written one |
 | Volumes & networking | 0 | Self-report |
 | Docker Compose | 0 | Self-report |
