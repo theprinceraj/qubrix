@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 ENGINE_TIMEOUT = 5
-ENGINE_GRACE = 5
+ENGINE_GRACE = 0.5
 
 
 def run_file(path, timeout=ENGINE_TIMEOUT, grace=ENGINE_GRACE):
@@ -59,6 +59,7 @@ def run_file(path, timeout=ENGINE_TIMEOUT, grace=ENGINE_GRACE):
         "stdout": out,
         "stderr": err,
         "timed_out": False,
+        "forced_exit": forced_exit,
     }
 
 

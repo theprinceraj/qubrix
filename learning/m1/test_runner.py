@@ -33,4 +33,4 @@ def test_missing_file():
     assert result["stdout"] == ""
     assert "intentionally_fake_path.py" in result["stderr"]
     assert "No such file or directory" in result["stderr"]
-    assert set(result) == {"returncode", "stdout", "stderr", "timed_out"}
+    assert set(result) == {"returncode", "stdout", "stderr", "timed_out", "forced_exit"}

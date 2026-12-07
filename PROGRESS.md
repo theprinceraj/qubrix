@@ -11,9 +11,9 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 | Field | Value |
 |---|---|
 | Current milestone | **M2 — Resource limits & process termination on Linux** (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
-| Active task | **M2.3** — graceful timeout: SIGTERM → grace → SIGKILL on the process group; record whether SIGKILL was needed (assign 2026-11-21). M2.2 ✅ |
+| Active task | **M2.3** — core done 2026-12-07 (SIGTERM → 0.5s grace → SIGKILL, `forced_exit`, graceful/stubborn tests, 13/13). Open: result fields hide the child's real exit code (`returncode` always 124 on timeout); startup race in signal tests |
 | Parallel task | none. Ubuntu installed and set as default WSL distro (verified) |
-| Last session | 2026-11-21 |
+| Last session | 2026-12-07 |
 | Open decisions | Product definition ✅ confirmed 2026-11-21: benchmark coding agents. Weekly time budget still unknown |
 
 ## Current assignment
@@ -25,6 +25,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 **M2.2 ✅ 2026-11-21** `[GUIDED]`: rlimits via `preexec_fn` — `RLIMIT_CPU` (soft 1s / hard 2s), `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; each run gets a fresh `TemporaryDirectory` as `cwd`, so partial files are auto-cleaned. Samples `cpu_burn.py`, `memory_hog.py`, `big_file.py`; tests assert `-24` (`SIGXCPU`), exit 1 + `MemoryError`, exit 1 + `File too large`. Full suite 11/11 (9.20s). Prediction correction: FSIZE is not `-25` because CPython ignores `SIGXFSZ` (`getsignal == 1`); `write` returns `EFBIG` → `OSError` → exit 1. `SIGXCPU` is default, so `-24`. `preexec_fn` caveat: not thread-safe. Limits are hardcoded; per-problem config in M4. Temp cwd isolates relative writes only; absolute paths and total disk are still open (M3).
 
 **M2.3 assignment 2026-11-21:** replace the immediate SIGKILL on timeout with SIGTERM → grace (e.g. 0.5s) → SIGKILL. On timeout: `os.killpg(p.pid, SIGTERM)`, then `p.communicate(timeout=grace)`; if it exits, keep `timed_out=True`; if `TimeoutExpired`, `os.killpg(SIGKILL)` and `p.communicate()` again. Samples: `graceful.py` (catches SIGTERM, writes a line, exits 0) and `stubborn.py` (ignores SIGTERM, loops). Tests: graceful output captured, `timed_out=True`, elapsed < timeout+grace+slack; stubborn killed after grace, `timed_out=True`, record that SIGKILL was needed. Decide the result fields (`killed`/`signal`/`termination`) and justify. Predictions first: what happens when a timed-out child exits 0 during grace, and what `p.communicate(timeout=grace)` raises when SIGTERM is ignored.
+
+**M2.3 progress 2026-12-07** `[GUIDED]`: `runner.py` sends SIGTERM → `communicate(timeout=grace)` → SIGKILL + `forced_exit=True` on `TimeoutExpired`; `ENGINE_GRACE` 5 → 0.5 after review; `forced_exit` now on both return paths (key-set test updated). Samples `stubborn.py` (no-op SIGTERM handler + `time.sleep(999)`) and `graceful.py` (handler prints, `sys.exit(0)`, `time.sleep(99)`). Tests `test_stubborn_needs_sigkill` (forced, 2.5–3.5s) and `test_add_graceful_exit_on_sigterm` (not forced, `"Got SIGTERM"` in stdout, <2.5s). Full suite 13/13 (13.01s). Fixed along the way: `signal.signal(signal.SIG_IGN, handler)` put a handler on signal 1 (SIGHUP), not SIGTERM; busy loops let `RLIMIT_CPU` (SIGXCPU) kill the samples before the timeout logic ran → switched to `sleep`; agent found a startup race (Python from `/mnt/d` takes ~0.6s to start, so an early SIGTERM arrives before the handler exists → -15) → tests use `timeout=2`. **Still open:** decide result fields (`returncode` 124 hides -15/-9/-24 and a graceful exit 0); make the race robust (e.g. a "ready" line). Learner was overwhelmed by a 4-issue review; switched to one step per message, which worked.
 
 **M1.3 ✅ 2026-11-21** `[GUIDED]`: `test_missing_file` in `learning/m1/test_runner.py` — missing path returns a normal result dict (exact key set, `timed_out=False`, `returncode=2`, empty stdout, filename + `No such file or directory` in stderr); `runner.py` unchanged (no pre-check). Predictions: expected a raised exception (`ValueError`) and returncode 1; actual: no exception, the child Python exits 2 with its own CLI message. Follow-up: `check=True` → `CalledProcessError`; `FileNotFoundError` needs a missing *executable*. Suite 7/7 green (2.67s). Mistake: ran the experiment by hardcoding `"missing.py"` in `runner.py`, breaking all tests; restored. Also noticed `test_badbytes_does_not_crash_engine` passed while the engine ran the wrong file (weak assertion).
 
@@ -183,6 +185,7 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 | 2026-11-01 | `AGENTS.md`, `PROGRESS.md`, `CLAUDE.md` | C | `[AGENT]` | Working agreement and progress tracker set up |
 | 2026-11-21 | `learning/m1/test_runner.py` — M1.3 `test_missing_file` + key-shape assertion | A | `[GUIDED]` | Missing path returns a normal dict: `returncode=2`, stderr from the child Python; `runner.py` unchanged. Predictions first; two wrong (exception, returncode 1), corrected by experiment. Agent pointed out the in-place experiment that broke the suite |
 | 2026-11-21 | `learning/m1/runner.py` — M2.1 `Popen` + `start_new_session` + `killpg`; `learning/m2/` spawner + orphan test | A | `[GUIDED]` | Reproduced an orphaned grandchild (marker survived), then killed the group; second `communicate()` reaps and preserves partial stdout. Migration leftovers `obj` and `p.stdout`/`p.stderr` fixed after review; full suite 8/8 |
+| 2026-12-07 | `learning/m1/runner.py` — M2.3 SIGTERM → grace → SIGKILL, `forced_exit`; `learning/m2/samples/graceful.py`, `stubborn.py` + 2 tests | A | `[GUIDED]` | Learner wrote runner change, samples and tests; agent reviewed and diagnosed the SIGXCPU interference and the startup race. 13/13 |
 | 2026-11-21 | `learning/m1/runner.py` — M2.2 rlimits via `preexec_fn`; `learning/m2/` CPU/memory/FSIZE samples + tests | A | `[GUIDED]` | `RLIMIT_CPU (1,2)`, `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; fresh `TemporaryDirectory` cwd auto-cleans partial files. Outcomes: `-24`, exit 1 + `MemoryError`, exit 1 + `File too large`. Full suite 11/11 |
 | 2026-11-16 | `learning/m1/runner.py` — M1.1 `run_file(path)` with `subprocess.run`, returns dict | A | `[GUIDED]` | Sample files copied by agent (Category C). Learner wrote all runner code; hints: split into 2 steps, where the output went, interface boundary |
 | 2026-11-15 | `~/f2/run.sh` (WSL home, not in repo) — runs a .py file, prints and forwards its exit status, usage error on no args | A | `[GUIDED]` | Arg check correct first try. Shebang relative-path bug (`#!usr/bin/bash`, `#!~/bin/bash`) fixed by learner after hint. First version used `exec python3 "$@"` from Google; learner explained why `exec` can't print the status and chose `"$1"` over `"$@"` |
@@ -201,6 +204,9 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 
 | Date | Area | Mistake | How it was fixed | Hint level needed (1–5) |
 |---|---|---|---|---|
+| 2026-12-07 | Signals | `signal.signal(signal.SIG_IGN, handler)`: treated `SIG_IGN` as a signal; it's a handler value (`1`), so the handler went on SIGHUP and SIGTERM still killed the sample | Read the `signal.signal` signature; changed to `signal.SIGTERM` | 3 |
+| 2026-12-07 | Interface | `forced_exit` only on the timeout path, so `result["forced_exit"]` raised `KeyError` on normal runs | Predicted from the two `return`s, ran it, added the key to both paths + key-set test | 3 |
+| 2026-12-07 | Testing | Comment claimed the elapsed bounds were "kept separate" while one `assert ... and ...` combined them | Split into two asserts | 1 |
 | 2026-11-21 | Debugging | Ran a subprocess experiment by editing the shared `runner.py` (`[sys.executable, "missing.py"]`), so all 7 tests exercised the wrong command; a weak test still passed | Restored `[sys.executable, path]`; experiments belong in a scratch script or `python3 -c`. Agent pointed at the diff | 1 |
 | 2026-11-21 | API migration | Left `obj` and `p.stdout`/`p.stderr` from `subprocess.run`; normal path returned closed file objects | Mapped `returncode`→`p.returncode`, `stdout`→`out`, `stderr`→`err`; full suite caught `ValueError: I/O operation on closed file` | 1 |
 | 2026-11-21 | Testing | Ran only `learning/m2` after changing shared `runner.py`, so two M1 regressions were missed | Agent ran the full suite; rule: shared engine change → full suite | 1 |
@@ -230,6 +236,13 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 ---
 
 ## Session log
+
+### 2026-12-07 — Session 16: M2.3 graceful termination
+- **Milestone:** M2.
+- **Implemented:** see M2.3 progress in Current assignment. 13/13 green.
+- **Concepts:** `signal.signal(signum, handler)` argument order; `SIG_IGN`/`SIG_DFL` are handler values; CPU-burning loop vs `sleep` under `RLIMIT_CPU`; race between interpreter startup and signal delivery; PEP 475 (`sleep` resumes after a handler that returns); consistent result keys on every path (`KeyError` demo).
+- **Learner state:** said "i am so overwhelmed… i am so dumb" after a review with 4 issues + side question + 4-step task. Agent cut to one step per message; learner then finished 4 steps in a row, all correct. Predictions: right that the old `stubborn.py` dies on SIGTERM; read the two `return`s correctly but expected `print(r["key"])` to print the whole dict.
+- **Next:** decide result fields so the child's real outcome isn't hidden behind `returncode=124` (one question at a time), then commit M2.3.
 
 ### 2026-11-21 — Session 15: M2.2 rlimits
 - **Milestone:** M2.
