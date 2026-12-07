@@ -8,4 +8,6 @@ def handler(signum, frame):
 
 signal.signal(signal.SIGTERM, handler)
 
+print("SIGTERM handler in place", flush=True)
+
 time.sleep(999)

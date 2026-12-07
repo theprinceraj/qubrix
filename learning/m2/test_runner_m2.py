@@ -36,6 +36,9 @@ def test_stubborn_needs_sigkill():
     start = time.monotonic()
     result = run_file(Path(__file__).parent / "samples" / "stubborn.py", timeout=2)
     elapsed = time.monotonic() - start
+
+    assert "SIGTERM handler in place" in result["stdout"]
+
     assert result["timed_out"] == True
     assert result["forced_exit"] == True
     assert result["returncode"] == -9
