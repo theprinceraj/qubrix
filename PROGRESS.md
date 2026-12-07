@@ -11,7 +11,7 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 | Field | Value |
 |---|---|
 | Current milestone | **M3 — Docker-isolated execution** (started 2026-12-07). M2 ✅ 2026-12-07 (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
-| Active task | **M3.2** — run a sample file inside a container: bind-mount `learning/m1/samples` read-only (`-v ...:ro`), run `ok.py` / `crash.py` / `three.py`, compare exit codes with `run_file`. M3.1 ✅ |
+| Active task | **M3.3** (next) — network and resource flags: `--network none`, `--memory`, `--cpus`, `--pids-limit`, each checked against the session-8 threat list with an attack sample. M3.2 ✅ |
 | Parallel task | none. Ubuntu installed and set as default WSL distro (verified) |
 | Last session | 2026-12-07 |
 | Open decisions | Product definition ✅ confirmed 2026-11-21: benchmark coding agents. Weekly time budget still unknown |
@@ -25,6 +25,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 **M2.2 ✅ 2026-11-21** `[GUIDED]`: rlimits via `preexec_fn` — `RLIMIT_CPU` (soft 1s / hard 2s), `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; each run gets a fresh `TemporaryDirectory` as `cwd`, so partial files are auto-cleaned. Samples `cpu_burn.py`, `memory_hog.py`, `big_file.py`; tests assert `-24` (`SIGXCPU`), exit 1 + `MemoryError`, exit 1 + `File too large`. Full suite 11/11 (9.20s). Prediction correction: FSIZE is not `-25` because CPython ignores `SIGXFSZ` (`getsignal == 1`); `write` returns `EFBIG` → `OSError` → exit 1. `SIGXCPU` is default, so `-24`. `preexec_fn` caveat: not thread-safe. Limits are hardcoded; per-problem config in M4. Temp cwd isolates relative writes only; absolute paths and total disk are still open (M3).
 
 **M2.3 assignment 2026-11-21:** replace the immediate SIGKILL on timeout with SIGTERM → grace (e.g. 0.5s) → SIGKILL. On timeout: `os.killpg(p.pid, SIGTERM)`, then `p.communicate(timeout=grace)`; if it exits, keep `timed_out=True`; if `TimeoutExpired`, `os.killpg(SIGKILL)` and `p.communicate()` again. Samples: `graceful.py` (catches SIGTERM, writes a line, exits 0) and `stubborn.py` (ignores SIGTERM, loops). Tests: graceful output captured, `timed_out=True`, elapsed < timeout+grace+slack; stubborn killed after grace, `timed_out=True`, record that SIGKILL was needed. Decide the result fields (`killed`/`signal`/`termination`) and justify. Predictions first: what happens when a timed-out child exits 0 during grace, and what `p.communicate(timeout=grace)` raises when SIGTERM is ignored.
+
+**M3.2 ✅ 2026-12-07** `[GUIDED]`: ran `three.py` from a read-only bind mount (`-v "$PWD/learning/m1/samples:/code:ro"`), predicted `exit: 3` with the reason (written first ✔); `docker run` passes the container's exit code through. Write attack on the `:ro` mount → `OSError: [Errno 30] Read-only file system`, exit 1, no file on the host (learner predicted exit 1 + no file; guessed "permission error", corrected to EROFS vs EACCES). `id` → container runs as **root** by default (learner guessed non-root ✘). `--user 65534:65534` → `nobody`; `touch /etc/evil` → `Permission denied` (predicted with the right reason) vs root → exit 0 (predicted). Correction: that `/etc` is the container's (image + writable layer), not the host's. Takeaway: `:ro` holds even against root; `--user` stops writes to system paths.
 
 **M3.1 ✅ 2026-12-07** `[GUIDED]`: Docker Desktop WSL integration enabled. Ran `python:3.12-slim` twice: a file written in one container is missing in the next. Learner explained it in their own words (each `docker run` = a new container from the same image). Agent added: writes go into that container's writable layer, and the image never changes. Without `--rm`, a stopped `first` container kept its layer; `docker cp` got the file back; `docker rm` cleaned up. Their own `docker ps -a` showed 30 leftover containers → Qubrix uses `--rm`. Exit codes: swapped 137/143 at first (a guess), then derived both from 128 + signal number (9 = SIGKILL, 15 = SIGTERM) and linked 143 to a clean SIGTERM shutdown. Agent linked `docker stop` (SIGTERM, 10s, SIGKILL) to M2.3. Habit: ran the commands before writing a prediction 3× this session.
 
@@ -148,9 +150,9 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 |---|---|---|
 | Images & containers | 1 | 2026-12-07 `[GUIDED]`: explained image vs container from an experiment (a file disappears between runs); used `--rm`, `--name`, `ps -a`, `cp`, `rm`. Writable-layer detail told by agent. Earlier: had run prebuilt containers |
 | Dockerfiles | 0 | Never written one |
-| Volumes & networking | 0 | Self-report |
+| Volumes & networking | 1 | 2026-12-07 `[GUIDED]`: read-only bind mount `-v host:container:ro`; write attack refused. Networking not started |
 | Docker Compose | 0 | Self-report |
-| Container security | 0 | Self-report |
+| Container security | 1 | 2026-12-07 `[GUIDED]`: saw that containers run as root by default; used `--user 65534:65534` and a `:ro` bind mount, and told Errno 30 (read-only mount, holds even for root) apart from Errno 13 (file permissions) by experiment |
 | Resource restrictions | 0 | Self-report |
 | Execution isolation | 1 | 2026-11-21: M2.2 runs each child in a fresh `TemporaryDirectory` as `cwd`, so relative writes are contained and cleaned up. Not a security boundary: absolute paths still escape, and `RLIMIT_FSIZE` is per file, not a total quota (M3 container) |
 
@@ -238,6 +240,13 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 ---
 
 ## Session log
+
+### 2026-12-07 — Session 16 (cont.): M3.1–M3.2 Docker basics
+- **Milestone:** M2 closed → M3 started.
+- **Done:** see M3.1 / M3.2 in Current assignment. Docker Desktop WSL integration enabled.
+- **Predictions:** written before running from M3.2 on (after reminders); 5 of 7 right. Wrong: 137/143 swapped (then derived both correctly), container user guessed non-root.
+- **Learner state:** called themselves "dumb" twice when unsure; one step per message keeps them moving. Point out what they got right.
+- **Next:** M3.3 `--network none` + resource flags against the threat list.
 
 ### 2026-12-07 — Session 16: M2.3 graceful termination
 - **Milestone:** M2.
