@@ -11,7 +11,7 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 | Field | Value |
 |---|---|
 | Current milestone | **M3 — Docker-isolated execution** (started 2026-12-07). M2 ✅ 2026-12-07 (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
-| Active task | **M3.3** (next) — network and resource flags: `--network none`, `--memory`, `--cpus`, `--pids-limit`, each checked against the session-8 threat list with an attack sample. M3.2 ✅ |
+| Active task | **M3.3** (in progress) — network part ✅; resume at **Step 5**: `--memory 256m` vs no limit, allocating 1 GB with `bytearray` (predictions first: `allocated`? `MemoryError` vs signal? exit code via 128 + signal). Then `--cpus`, `--pids-limit` |
 | Parallel task | none. Ubuntu installed and set as default WSL distro (verified) |
 | Last session | 2026-12-07 |
 | Open decisions | Product definition ✅ confirmed 2026-11-21: benchmark coding agents. Weekly time budget still unknown |
@@ -25,6 +25,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 **M2.2 ✅ 2026-11-21** `[GUIDED]`: rlimits via `preexec_fn` — `RLIMIT_CPU` (soft 1s / hard 2s), `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; each run gets a fresh `TemporaryDirectory` as `cwd`, so partial files are auto-cleaned. Samples `cpu_burn.py`, `memory_hog.py`, `big_file.py`; tests assert `-24` (`SIGXCPU`), exit 1 + `MemoryError`, exit 1 + `File too large`. Full suite 11/11 (9.20s). Prediction correction: FSIZE is not `-25` because CPython ignores `SIGXFSZ` (`getsignal == 1`); `write` returns `EFBIG` → `OSError` → exit 1. `SIGXCPU` is default, so `-24`. `preexec_fn` caveat: not thread-safe. Limits are hardcoded; per-problem config in M4. Temp cwd isolates relative writes only; absolute paths and total disk are still open (M3).
 
 **M2.3 assignment 2026-11-21:** replace the immediate SIGKILL on timeout with SIGTERM → grace (e.g. 0.5s) → SIGKILL. On timeout: `os.killpg(p.pid, SIGTERM)`, then `p.communicate(timeout=grace)`; if it exits, keep `timed_out=True`; if `TimeoutExpired`, `os.killpg(SIGKILL)` and `p.communicate()` again. Samples: `graceful.py` (catches SIGTERM, writes a line, exits 0) and `stubborn.py` (ignores SIGTERM, loops). Tests: graceful output captured, `timed_out=True`, elapsed < timeout+grace+slack; stubborn killed after grace, `timed_out=True`, record that SIGKILL was needed. Decide the result fields (`killed`/`signal`/`termination`) and justify. Predictions first: what happens when a timed-out child exits 0 during grace, and what `p.communicate(timeout=grace)` raises when SIGTERM is ignored.
+
+**M3.3 progress 2026-12-10** `[GUIDED]` (network part): outbound `urlopen('http://example.com')` → `200`/exit 0 by default (threat d is open by default); with `--network none` → `socket.gaierror [Errno -3]` wrapped in `URLError`, exit 1 (no prediction written — forgot). Read the chained traceback with the agent: DNS (`getaddrinfo`) fails first. Direct IP `socket.create_connection(('1.1.1.1', 80))` → `OSError [Errno 101] Network is unreachable`, instant, exit 1: predicted fail ✔, instant ✔, exit 1 ✔, but the reason ("no permissions") was wrong → corrected: no route (only `lo`), no packet sent, so ENETUNREACH ≠ EACCES/EPERM, and instant ≠ firewall-drop hang. `socket.if_nameindex()` → `lo`+`eth0` by default vs only `lo` with `--network none`; predictions swapped between the runs (learner confirmed the mix-up) and confused interfaces with IPs/`0.0.0.0` → corrected (interface vs address, `0.0.0.0` = bind wildcard, `eth0` = veth to the Docker bridge + NAT). Explain-back ✔: `127.0.0.1` still works inside the container via `lo`; agent added that the container's `lo` is not the host's. Threats d/e → `--network none` ✔.
 
 **M3.2 ✅ 2026-12-07** `[GUIDED]`: ran `three.py` from a read-only bind mount (`-v "$PWD/learning/m1/samples:/code:ro"`), predicted `exit: 3` with the reason (written first ✔); `docker run` passes the container's exit code through. Write attack on the `:ro` mount → `OSError: [Errno 30] Read-only file system`, exit 1, no file on the host (learner predicted exit 1 + no file; guessed "permission error", corrected to EROFS vs EACCES). `id` → container runs as **root** by default (learner guessed non-root ✘). `--user 65534:65534` → `nobody`; `touch /etc/evil` → `Permission denied` (predicted with the right reason) vs root → exit 0 (predicted). Correction: that `/etc` is the container's (image + writable layer), not the host's. Takeaway: `:ro` holds even against root; `--user` stops writes to system paths.
 
@@ -140,7 +142,7 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 | Processes & signals | 2 | 2026-11-15: predicted Ctrl+C → SIGINT → 130 with the 128 + 2 reasoning, no hint. 2026-11-07 `[GUIDED]`: found PIDs with `ps -ef`, killed `sleep` with `kill` and `kill -9`, read `$?`. Derived 128 + signal number with a subtraction hint and correctly predicted 137. Classified 0, 1, 137, 143 correctly after being told the below/above 128 rule. 2026-11-21: `Popen.returncode == -9` for SIGKILL vs shell `137`; `killpg` targets the whole group; session leader `PID == PGID`. Gaps: `$?` is per shell and per last command; catching or ignoring SIGTERM not practised; rlimits (M2.2). |
 | Streams (stdout/stderr) | 2 | 2026-11-05 `[GUIDED]`: needed three hints and a concrete `ls` demo to separate stdout from stderr; the terminal is the default destination, not a stream. Predicted and verified `out.txt` / `err.txt` contents |
 | Memory & resource management | 2 | 2026-11-21 `[GUIDED]`: M2.2 rlimits via `preexec_fn` — `RLIMIT_CPU` (soft/hard), `RLIMIT_AS` 256 MB, `RLIMIT_FSIZE` 1 MB; observed `SIGXCPU` (-24), `MemoryError` (exit 1), `EFBIG`/`File too large` (exit 1, SIGXFSZ ignored by CPython). Understands CPU vs wall-clock, AS vs RSS, per-file vs total disk. Gaps: cgroups, total disk quota, OOM killer |
-| Networking & ports | 0 | Self-report |
+| Networking & ports | 1 | 2026-12-10: network namespaces, interfaces (`lo`, `eth0`) vs IP addresses, `0.0.0.0` as a bind wildcard, DNS → connect order, ENETUNREACH vs timeout (told + observed in M3.3). Ports/listening not practised |
 | SSH | 0 | Self-report |
 | Shell commands & Bash scripting | 2 | 2026-11-15 `[GUIDED]`: wrote first script (`~/f2/args.sh`) using `$0`, `$1`, `$#`; predicted all 4 cases correctly beforehand, including `"hello world"` → 1 argument. `chmod u+x` correct (no u/o mix-up). Used `bash -x` (agent-suggested). Gap: why `#!/usr/bin/env` alone loops forever needed a full reveal; `env` runs its argument as a command (learned by experiment). 2026-11-12: shebang, `./` vs `bash`, variables, no spaces around `=`, single vs double quotes (one wrong prediction), `VAR=x cmd` expands before the command runs (explained with a hint). Ran an agent-given 2-line script; has not written a script yet |
 | System-level debugging | 1 | 2026-11-21: diagnosed `RLIMIT_FSIZE` returning exit 1 instead of `-25` — CPython ignores `SIGXFSZ`, `write` returns `EFBIG`, `OSError`; verified with `signal.getsignal`. Still to practise: `strace`, `dmesg`, `ps` trees, resource inspection |
@@ -150,7 +152,7 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 |---|---|---|
 | Images & containers | 1 | 2026-12-07 `[GUIDED]`: explained image vs container from an experiment (a file disappears between runs); used `--rm`, `--name`, `ps -a`, `cp`, `rm`. Writable-layer detail told by agent. Earlier: had run prebuilt containers |
 | Dockerfiles | 0 | Never written one |
-| Volumes & networking | 1 | 2026-12-07 `[GUIDED]`: read-only bind mount `-v host:container:ro`; write attack refused. Networking not started |
+| Volumes & networking | 1 | 2026-12-10 `[GUIDED]`: `--network none` blocks DNS (`gaierror -3`) and direct IP (`ENETUNREACH`); saw `lo`+`eth0` vs `lo` only; explained that loopback still works inside the container. Interface vs IP was new. 2026-12-07 `[GUIDED]`: read-only bind mount `-v host:container:ro`; write attack refused |
 | Docker Compose | 0 | Self-report |
 | Container security | 1 | 2026-12-07 `[GUIDED]`: saw that containers run as root by default; used `--user 65534:65534` and a `:ro` bind mount, and told Errno 30 (read-only mount, holds even for root) apart from Errno 13 (file permissions) by experiment |
 | Resource restrictions | 0 | Self-report |
@@ -240,6 +242,13 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 ---
 
 ## Session log
+
+### 2026-12-10 — Session 17: M3.3 network isolation
+- **Milestone:** M3.
+- **Done:** recap of M3.1/M3.2 on request; network part of M3.3 (see M3.3 progress in Current assignment).
+- **Predictions:** step 1 skipped (learner noticed and said so); step 2: 3/3 outcomes right, reason wrong (permission vs no route); step 3: swapped runs; step 4 explain-back right.
+- **Mistakes:** "permission denied" as the default explanation for any failure (second time after EROFS vs EACCES in M3.2) → watch for it; interface vs IP confusion.
+- **Next:** Step 5 `--memory` (assigned, not yet run), then `--cpus`, `--pids-limit`.
 
 ### 2026-12-07 — Session 16 (cont.): M3.1–M3.2 Docker basics
 - **Milestone:** M2 closed → M3 started.
