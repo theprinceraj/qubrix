@@ -11,9 +11,9 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 | Field | Value |
 |---|---|
 | Current milestone | **M3 — Docker-isolated execution** (started 2026-12-07). M2 ✅ 2026-12-07 (started 2026-11-21). M1 ✅ 2026-11-21, F1 ✅ 2026-11-05, F2 ✅ 2026-11-15, F3 folded into M1 |
-| Active task | **M3.3** (in progress) — network part ✅; resume at **Step 5**: `--memory 256m` vs no limit, allocating 1 GB with `bytearray` (predictions first: `allocated`? `MemoryError` vs signal? exit code via 128 + signal). Then `--cpus`, `--pids-limit` |
+| Active task | **M3.3** (in progress) — network ✅, memory ✅; next: **Step 7 `--cpus`** (throttles, doesn't kill → wall-clock timeout still needed), then `--pids-limit` |
 | Parallel task | none. Ubuntu installed and set as default WSL distro (verified) |
-| Last session | 2026-12-07 |
+| Last session | 2026-12-21 |
 | Open decisions | Product definition ✅ confirmed 2026-11-21: benchmark coding agents. Weekly time budget still unknown |
 
 ## Current assignment
@@ -27,6 +27,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 **M2.3 assignment 2026-11-21:** replace the immediate SIGKILL on timeout with SIGTERM → grace (e.g. 0.5s) → SIGKILL. On timeout: `os.killpg(p.pid, SIGTERM)`, then `p.communicate(timeout=grace)`; if it exits, keep `timed_out=True`; if `TimeoutExpired`, `os.killpg(SIGKILL)` and `p.communicate()` again. Samples: `graceful.py` (catches SIGTERM, writes a line, exits 0) and `stubborn.py` (ignores SIGTERM, loops). Tests: graceful output captured, `timed_out=True`, elapsed < timeout+grace+slack; stubborn killed after grace, `timed_out=True`, record that SIGKILL was needed. Decide the result fields (`killed`/`signal`/`termination`) and justify. Predictions first: what happens when a timed-out child exits 0 during grace, and what `p.communicate(timeout=grace)` raises when SIGTERM is ignored.
 
 **M3.3 progress 2026-12-10** `[GUIDED]` (network part): outbound `urlopen('http://example.com')` → `200`/exit 0 by default (threat d is open by default); with `--network none` → `socket.gaierror [Errno -3]` wrapped in `URLError`, exit 1 (no prediction written — forgot). Read the chained traceback with the agent: DNS (`getaddrinfo`) fails first. Direct IP `socket.create_connection(('1.1.1.1', 80))` → `OSError [Errno 101] Network is unreachable`, instant, exit 1: predicted fail ✔, instant ✔, exit 1 ✔, but the reason ("no permissions") was wrong → corrected: no route (only `lo`), no packet sent, so ENETUNREACH ≠ EACCES/EPERM, and instant ≠ firewall-drop hang. `socket.if_nameindex()` → `lo`+`eth0` by default vs only `lo` with `--network none`; predictions swapped between the runs (learner confirmed the mix-up) and confused interfaces with IPs/`0.0.0.0` → corrected (interface vs address, `0.0.0.0` = bind wildcard, `eth0` = veth to the Docker bridge + NAT). Explain-back ✔: `127.0.0.1` still works inside the container via `lo`; agent added that the container's `lo` is not the host's. Threats d/e → `--network none` ✔.
+
+**M3.3 progress 2026-12-21** `[GUIDED]` (memory part, threat b): `bytearray(1024**3)` → no limit: `allocated`, exit 0 (predicted ✔); `--memory 256m --memory-swap 256m` → no output, exit 137. Predicted no output + signal ✔, but SIGTERM/143 via "Docker sends SIGTERM then SIGKILL" ✘ → corrected: the kernel OOM killer sends SIGKILL directly (no grace); `docker stop` is the SIGTERM path. Slips: wrote 127 + 15; thought Python cleans up on SIGTERM by default (it's `SIG_DFL`, no cleanup). Why `RLIMIT_AS` ≠ cgroup: first answer "Python enforces rlimit, kernel enforces cgroup" ✘ → corrected: both are kernel; `RLIMIT_AS` refuses the `mmap` *request* (error return → `MemoryError`), the cgroup refuses at *page touch* (no return value → OOM kill). Predicted `try/except MemoryError` would catch it ✘; ran it → 137, no output; explained it correctly (nothing raises). Step 6: `docker inspect` `OOMKilled` true (OOM) vs false (`docker kill`), both exit 137. All 4 predicted right. Explained (with one prompt for the "why") that the exit code can't tell them apart, so the engine trusts `OOMKilled`. Agent added: the candidate can also `sys.exit(137)`.
 
 **M3.2 ✅ 2026-12-07** `[GUIDED]`: ran `three.py` from a read-only bind mount (`-v "$PWD/learning/m1/samples:/code:ro"`), predicted `exit: 3` with the reason (written first ✔); `docker run` passes the container's exit code through. Write attack on the `:ro` mount → `OSError: [Errno 30] Read-only file system`, exit 1, no file on the host (learner predicted exit 1 + no file; guessed "permission error", corrected to EROFS vs EACCES). `id` → container runs as **root** by default (learner guessed non-root ✘). `--user 65534:65534` → `nobody`; `touch /etc/evil` → `Permission denied` (predicted with the right reason) vs root → exit 0 (predicted). Correction: that `/etc` is the container's (image + writable layer), not the host's. Takeaway: `:ro` holds even against root; `--user` stops writes to system paths.
 
@@ -242,6 +244,13 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 ---
 
 ## Session log
+
+### 2026-12-21 — Session 18: M3.3 memory limits
+- **Milestone:** M3. Back after a 4-day break; needed a recap of M1–M3 and the threat list a–g (given as a table).
+- **Done:** memory part of M3.3 (see M3.3 progress 2026-12-21).
+- **Predictions:** all written before running (good). Right 9 of 12; wrong: SIGTERM vs OOM SIGKILL, rlimit "enforced by Python", `try/except` catching an OOM kill.
+- **Habit:** gave the "what" without the "why" once; one prompt fixed it.
+- **Next:** `--cpus` (throttling vs killing), then `--pids-limit`.
 
 ### 2026-12-10 — Session 17: M3.3 network isolation
 - **Milestone:** M3.
