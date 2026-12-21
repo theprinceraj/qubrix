@@ -10,12 +10,13 @@ Run everything from the repo root in WSL Ubuntu (`/mnt/d/Codebases/qubrix`).
 | [02_mounts_and_user.md](02_mounts_and_user.md) | Read-only mount `:ro`, `--user` | f |
 | [03_network.md](03_network.md) | `--network none` | d, e |
 | [04_memory.md](04_memory.md) | `--memory`, OOM killer, `OOMKilled` | b |
+| [05_cpu.md](05_cpu.md) | `--cpus` throttling vs `RLIMIT_CPU` vs timeout, noisy neighbour | a |
 
 ## Threat list (from the F2 threat model)
 
 | | Threat | Defence | Status |
 |---|---|---|---|
-| a | Runs forever / burns CPU | wall-clock timeout + CPU limit | timeout ✅ (M1/M2), `--cpus` next |
+| a | Runs forever / burns CPU | wall-clock timeout + CPU limit | ✅ timeout (M1/M2), `RLIMIT_CPU` (M2), `--cpus` |
 | b | Eats all RAM | memory limit | ✅ `--memory` |
 | c | Fills the disk | file-size / disk limit | partly (M2 `RLIMIT_FSIZE`) |
 | d | Attacks the internet | no network | ✅ `--network none` |

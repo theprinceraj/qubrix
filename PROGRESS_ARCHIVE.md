@@ -441,3 +441,9 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 - **run.sh** `[GUIDED]`: see ledger. Concepts: `exec` replaces the process (learner explained it); `"$@"` vs `"$1"` → argument injection (`-c` example, agent-given); kernel doesn't expand `~` in shebangs; `.` isn't in `PATH` (`run.sh: command not found`).
 - **Habit:** predictions skipped at first, then written before the crash/three runs (both right). Didn't paste `echo $?` after the final version's runs.
 - **Next:** M1.1 `run_file(path)` with `subprocess.run`.
+
+### 2026-12-07 — Session 16 (cont.): M3.1–M3.2 Docker basics
+- **Milestone:** M2 closed → M3 started. Docker Desktop WSL integration enabled.
+- **Done:** M3.1 image vs container, `--rm`, 137/143; M3.2 `:ro` mount, root by default, `--user`.
+- **Predictions:** written before running from M3.2 on (after reminders); 5 of 7 right.
+- **Learner state:** called themselves "dumb" twice when unsure; one step per message keeps them moving.

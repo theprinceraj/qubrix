@@ -14,8 +14,8 @@ Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (
 | Field | Value |
 |---|---|
 | Current milestone | **M3 — Docker-isolated execution** (started 2026-12-07) |
-| Active task | **M3.3** (in progress): network ✅, memory ✅; next **Step 7 `--cpus`** (throttles, doesn't kill → wall-clock timeout still needed), then `--pids-limit` |
-| Last session | 2026-12-21 |
+| Active task | **M3.3** (in progress): network ✅, memory ✅, CPU ✅; next **Step 8 `--pids-limit`** (fork bomb) |
+| Last session | 2026-12-22 |
 | Open decisions | Weekly time budget unknown |
 
 ## Current assignment: M3.3 sandbox flags vs threats
@@ -26,7 +26,9 @@ Experiment notes for all of M3 (commands, predictions, results, lessons): `learn
 
 **Memory part, 2026-12-21** `[GUIDED]` (threat b): `bytearray(1024**3)` → no limit: `allocated`, exit 0 (predicted ✔); `--memory 256m --memory-swap 256m` → no output, exit 137. Predicted no output + signal ✔, but SIGTERM/143 via "Docker sends SIGTERM then SIGKILL" ✘ → corrected: the kernel OOM killer sends SIGKILL directly (no grace); `docker stop` is the SIGTERM path. Slips: wrote 127 + 15; thought Python cleans up on SIGTERM by default (it's `SIG_DFL`, no cleanup). Why `RLIMIT_AS` ≠ cgroup: first answer "Python enforces rlimit, kernel enforces cgroup" ✘ → corrected: both are kernel; `RLIMIT_AS` refuses the `mmap` *request* (error return → `MemoryError`), the cgroup refuses at *page touch* (no return value → OOM kill). Predicted `try/except MemoryError` would catch it ✘; ran it → 137, no output; explained it correctly (nothing raises). `docker inspect` `OOMKilled` true (OOM) vs false (`docker kill`), both exit 137: all 4 predicted ✔. Explained (after one prompt for the "why") that the exit code can't tell them apart, so the engine trusts `OOMKilled`. Agent added: the candidate can also `sys.exit(137)`.
 
-**Remaining in M3:** `--cpus`, `--pids-limit` (fork bomb), total disk quota (threat c), a Dockerfile for the sandbox image, and moving `run_file` from a local `Popen` to `docker run` with all flags (Category A, learner implements).
+**CPU part, 2026-12-22** `[GUIDED]` (threat a): same loop without/with `--cpus 0.5` → `2.0s` vs `3.9s`, both exit 0. All predicted ✔, including "about double" (wording fix: 50 ms CPU per 100 ms of *real* time). Explain-back: `while True: pass` under `--cpus` alone never exits ✔, but first reason blamed the missing memory limit ✘ → corrected: throttling limits the rate and never signals. Needed a reminder of M2.2; then found `SIGXCPU` via `kill -l 24` and explained `--cpus` (rate) vs `RLIMIT_CPU` (total) ✔. Noisy neighbour: answered "overwhelm the server", one prompt → "Y's run slows down and times out, unfair failure" ✔. Agent added: benchmark results then depend on co-scheduled jobs.
+
+**Remaining in M3:** `--pids-limit` (fork bomb), total disk quota (threat c), a Dockerfile for the sandbox image, and moving `run_file` from a local `Popen` to `docker run` with all flags (Category A, learner implements).
 
 ---
 
@@ -82,7 +84,7 @@ Levels: `0 Not started` · `1 Introduced` · `2 Practised` · `3 Independent` ·
 | Filesystem & permissions | 2 | F2: `ls -l`, octal/symbolic `chmod`, umask, `/mnt/d` = `777` `[GUIDED]`. Gaps: `u`/`o` mix-up recurs; needs the octal chart |
 | Processes & signals | 2 | F2: `ps`, `kill`, 128 + N; `f2_ignore_term.py`; M2.3 SIGTERM handler, `SIG_IGN`/`SIG_DFL` are handler values; M3: OOM killer sends SIGKILL with no grace `[GUIDED]`. Gaps: `$?` per shell/last command |
 | Streams (stdout/stderr) | 2 | F2 redirects; M1 pipe capture; `flush=True` lost on SIGKILL `[GUIDED]` |
-| Memory & resource management | 2 | M2.2 rlimits (CPU/AS/FSIZE); M3.3 cgroup `--memory`: reserve vs touch, OOM kill, `OOMKilled` `[GUIDED]`. Gaps: total disk quota, CPU throttling |
+| Memory & resource management | 2 | M2.2 rlimits (CPU/AS/FSIZE); M3.3 cgroup `--memory`: reserve vs touch, OOM kill, `OOMKilled`; `--cpus` throttling vs `RLIMIT_CPU` total `[GUIDED]`. Gaps: total disk quota |
 | Networking & ports | 1 | M3.3: namespaces, interface vs IP, `0.0.0.0`, DNS → connect, ENETUNREACH. Ports/listening not practised |
 | SSH | 0 | — |
 | Shell commands & Bash scripting | 2 | F2: `args.sh`, `run.sh` (usage + exit 2, forwards status), quoting, `VAR=x cmd`, shebang `[GUIDED]`. Gaps: loops, pipes, functions |
@@ -96,7 +98,7 @@ Levels: `0 Not started` · `1 Introduced` · `2 Practised` · `3 Independent` ·
 | Volumes & networking | 1 | M3.2 `:ro` bind mount; M3.3 `--network none` `[GUIDED]` |
 | Docker Compose | 0 | — |
 | Container security | 1 | M3.2: root by default, `--user 65534:65534`, EROFS vs EACCES `[GUIDED]` |
-| Resource restrictions | 1 | M3.3 `--memory`/`--memory-swap`, OOM → 137, `OOMKilled` vs `docker kill` (predicted 4/4) `[GUIDED]`. Gaps: `--cpus`, `--pids-limit`, disk |
+| Resource restrictions | 1 | M3.3 `--memory`/`--memory-swap`, OOM → 137, `OOMKilled` vs `docker kill` (predicted 4/4); `--cpus 0.5` doubled runtime (predicted) `[GUIDED]`. Gaps: `--pids-limit`, disk |
 | Execution isolation | 1 | M2.2 temp cwd; M3 `:ro`, `--user`, `--network none`. Docker not yet wired into the engine |
 
 ### 4. Code execution infrastructure
@@ -127,11 +129,11 @@ Levels: `0 Not started` · `1 Introduced` · `2 Practised` · `3 Independent` ·
 
 ## Remaining gaps / focus areas
 
-*Updated 2026-12-21.*
+*Updated 2026-12-22.*
 - **Habits:** predictions are now usually written first (sometimes forgotten). Still answers "why" with the effect or a general rule; one prompt usually fixes it. Defaults to "permission denied" as the explanation for any failure (EROFS in M3.2, ENETUNREACH in M3.3).
 - **Linux:** `u`/`o` confusion in `chmod`; `$?` is per shell and per last command.
 - **Bash:** has written `args.sh` and `run.sh`; not yet loops, pipes or functions.
-- **M3 leftovers:** `--cpus`, `--pids-limit`, total disk quota (threat c), Dockerfile, wiring Docker into `run_file`.
+- **M3 leftovers:** `--pids-limit`, total disk quota (threat c), Dockerfile, wiring Docker into `run_file`.
 - **M4 carry-over:** tests invisible to the submission (threat g), in-process tampering, per-problem limits.
 - **Not started:** type hints, async, packaging, SSH, Compose, AI evaluation.
 
@@ -152,6 +154,12 @@ Older rows: `PROGRESS_ARCHIVE.md`.
 
 Older sessions: `PROGRESS_ARCHIVE.md`.
 
+### 2026-12-22 — Session 19: M3.3 CPU limits
+- **Done:** Step 7 `--cpus` (see Current assignment); notes in `learning/m3/05_cpu.md`.
+- **Predictions:** all written first; 4/4 outcomes right. Reasons: once mixed in memory for a CPU question; didn't remember M2.2 `RLIMIT_CPU` until shown the code.
+- **Habit:** first "why" answer was the general effect; one prompt got the concrete mechanism.
+- **Next:** Step 8 `--pids-limit` (fork bomb).
+
 ### 2026-12-21 — Session 18: M3.3 memory limits, docs cleanup
 - **Milestone:** M3. Back after a 4-day break; needed a recap of M1–M3 and the threat list a–g (given as a table).
 - **Done:** memory part of M3.3 (see Current assignment). Agent wrote the `learning/m3/` notes and cleaned up `AGENTS.md` and `PROGRESS.md` on request.
@@ -163,9 +171,3 @@ Older sessions: `PROGRESS_ARCHIVE.md`.
 - **Done:** recap of M3.1/M3.2 on request; network part of M3.3.
 - **Predictions:** step 1 skipped (learner noticed); step 2: 3/3 outcomes right, reason wrong (permission vs no route); step 3: swapped runs; step 4 explain-back right.
 - **Mistakes:** "permission denied" as the default explanation (second time after EROFS vs EACCES); interface vs IP confusion.
-
-### 2026-12-07 — Session 16 (cont.): M3.1–M3.2 Docker basics
-- **Milestone:** M2 closed → M3 started. Docker Desktop WSL integration enabled.
-- **Done:** M3.1 image vs container, `--rm`, 137/143; M3.2 `:ro` mount, root by default, `--user`.
-- **Predictions:** written before running from M3.2 on (after reminders); 5 of 7 right.
-- **Learner state:** called themselves "dumb" twice when unsure; one step per message keeps them moving.
