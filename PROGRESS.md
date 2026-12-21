@@ -1,6 +1,6 @@
 # PROGRESS.md — Qubrix learning & build log
 
-Maintained by the agent at the end of every meaningful session (see `AGENTS.md` §4 Step 8 and §9).
+Maintained by the agent at the end of every meaningful session (see `AGENTS.md` §4 Step 8).
 Attribution labels (`[SOLO]` `[GUIDED]` `[PAIRED]` `[AGENT]`) and skill levels (0–4) are defined in `AGENTS.md` §0.
 **Rule:** skill levels only rise on evidence from the learner's own work. `[AGENT]` work never raises a level.
 
@@ -191,6 +191,7 @@ Baseline set 2026-11-01 from learner self-report (Session 1).
 | Date | Item | Category (A/B/C) | Attribution | Notes |
 |---|---|---|---|---|
 | 2026-11-01 | `AGENTS.md`, `PROGRESS.md`, `CLAUDE.md` | C | `[AGENT]` | Working agreement and progress tracker set up |
+| 2026-12-21 | `learning/m3/` notes: `README.md` (index + threat table), `01_containers.md` … `04_memory.md` | C | `[AGENT]` | Learner asked for one file per topic. Records the commands, predictions, results and lessons of M3.1–M3.3; the experiments themselves were run by the learner |
 | 2026-11-21 | `learning/m1/test_runner.py` — M1.3 `test_missing_file` + key-shape assertion | A | `[GUIDED]` | Missing path returns a normal dict: `returncode=2`, stderr from the child Python; `runner.py` unchanged. Predictions first; two wrong (exception, returncode 1), corrected by experiment. Agent pointed out the in-place experiment that broke the suite |
 | 2026-11-21 | `learning/m1/runner.py` — M2.1 `Popen` + `start_new_session` + `killpg`; `learning/m2/` spawner + orphan test | A | `[GUIDED]` | Reproduced an orphaned grandchild (marker survived), then killed the group; second `communicate()` reaps and preserves partial stdout. Migration leftovers `obj` and `p.stdout`/`p.stderr` fixed after review; full suite 8/8 |
 | 2026-12-07 | `learning/m1/runner.py` — M2.3 SIGTERM → grace → SIGKILL, `forced_exit`; `learning/m2/samples/graceful.py`, `stubborn.py` + 2 tests | A | `[GUIDED]` | Learner wrote runner change, samples and tests; agent reviewed and diagnosed the SIGXCPU interference and the startup race. 13/13 |
